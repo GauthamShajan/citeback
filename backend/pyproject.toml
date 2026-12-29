@@ -1,0 +1,49 @@
+[project]
+name = "citeback"
+version = "0.1.0"
+description = "Ask questions about your documents and get answers that cite the exact passage."
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.170,<1",
+    "uvicorn>=0.58,<1",
+    "python-multipart>=0.0.37",
+    "pydantic-settings>=2.16,<3",
+    "langchain-core>=1.9,<2",
+    "langchain-text-splitters>=1.2,<2",
+    "langchain-groq>=1.2,<2",
+    "psycopg[binary]>=3.3,<4",
+    "psycopg-pool>=3.3,<4",
+    "pgvector>=0.5,<1",
+    "pypdf>=7.4,<8",
+    "fastembed>=0.10,<1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=9.2,<10",
+    "httpx>=0.29,<1",
+    "reportlab>=5.2,<6",
+    "ruff>=0.17,<1",
+    # PostgreSQL + pgvector as a pip package, so tests need no Docker.
+    "pixeltable-pgserver>=0.7,<1",
+]
+
+[build-system]
+requires = ["setuptools>=80"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["app"]
+
+[tool.setuptools.package-data]
+app = ["schema.sql"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["B008"]
