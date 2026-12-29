@@ -104,8 +104,8 @@ How far to trust these numbers:
 - The set is small. One question is worth 3 percentage points, so small differences between rows mean little.
 - Re-ranking looked much better on the tuning half (94% in the top 5, against 75% for hybrid alone) than on this half (91% against 88%).
 - The questions were written for this project, not collected from real users.
-- Only retrieval is measured. The quality of the written answers is not.
-- Times are from a laptop CPU with 8 GB of memory and vary: a second run gave the same hit rates, but 1,010 ms for the last row.
+- These tables measure retrieval only. Written answers were checked by hand on a small sample, below.
+- Times are from a laptop CPU with 8 GB of memory and vary: later runs gave the same hit rates, but around 1,000 ms for the last row.
 
 The chunk size and embedding model were compared on the tuning half, with hybrid search and re-ranking:
 
@@ -117,7 +117,18 @@ The chunk size and embedding model were compared on the tuning half, with hybrid
 | all-MiniLM-L6-v2 | 500 / 100 | 56% | 91% | 91% | 0.71 |
 | all-MiniLM-L6-v2 | 1000 / 200 | 53% | 88% | 88% | 0.69 |
 
-To repeat this, run `evals/evaluate.py` from the `backend` folder with its Python. Add `--sweep` for the second table.
+### Written answers
+
+I also asked the running app 14 questions that were not used while adjusting the prompt, with `openai/gpt-oss-20b` on Groq, and compared each answer with the manual:
+
+- **10 questions the documents answer:** 8 correct, 1 incomplete (it named one of two index types), 1 wrong. In the wrong one, search returned passages about a different kind of cleanup, and the model answered from those with a citation.
+- **4 PostgreSQL questions the documents do not cover:** all 4 got "not in your documents".
+
+A citation shows where a statement came from. It does not guarantee that the right passage was found, so open it when the answer matters.
+
+### Repeat the measurements
+
+To repeat the tables, run `evals/evaluate.py` from the `backend` folder with its Python. Add `--sweep` for the second table.
 
 ## Design decisions
 

@@ -75,6 +75,7 @@ def test_streams_through_the_real_client(groq_events):
 
     sent = GroqStandIn.seen
     assert (sent["model"], sent["stream"]) == ("openai/gpt-oss-20b", True)
+    assert sent["reasoning_effort"] == "medium"
     assert "[1] policy.pdf, page 2\nRefunds take ten days." in sent["messages"][1]["content"]
 
 

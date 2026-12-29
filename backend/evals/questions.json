@@ -76,7 +76,7 @@
     {"topic": "other", "question": "Which vaccines do I need for travel to Brazil?"},
     {"topic": "postgres", "question": "How do I install PostgreSQL on Ubuntu?"},
     {"topic": "postgres", "question": "How do I write a trigger function in PL/Python?"},
-    {"topic": "postgres", "question": "How do I refresh a materialized view?"},
+    {"topic": "postgres", "question": "Which function rounds a number to two decimals?"},
     {"topic": "postgres", "question": "Which JSON operators does PostgreSQL support?"},
     {"topic": "postgres", "question": "How do I connect to PostgreSQL from Java?"},
     {"topic": "postgres", "question": "What is the maximum size of a text column?"},
