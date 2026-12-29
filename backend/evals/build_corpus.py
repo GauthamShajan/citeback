@@ -47,6 +47,9 @@ class ManualPage(HTMLParser):
 
     def _flush(self) -> None:
         text = self._text if self._in_pre else re.sub(r"\s+", " ", self._text)
+        if not self._in_pre:
+            # Titles end with a "#" permalink on the website.
+            text = text.rstrip().removesuffix(" #")
         if text.strip():
             self.blocks.append((self._kind, text.strip("\n") if self._in_pre else text.strip()))
         self._text = ""
@@ -94,9 +97,7 @@ def to_markdown(blocks: list[tuple[str, str]]) -> str:
     parts = []
     for kind, text in blocks:
         if kind.startswith("h"):
-            # Headings end with a "#" permalink on the website.
-            title = text.removesuffix("#").rstrip()
-            parts.append("#" * max(1, int(kind[1]) - 1) + " " + title)
+            parts.append("#" * max(1, int(kind[1]) - 1) + " " + text)
         elif kind == "pre":
             parts.append(f"```\n{text}\n```")
         elif kind == "li":
@@ -116,9 +117,8 @@ def write_pdf(blocks: list[tuple[str, str]], path: Path) -> None:
         if kind == "pre":
             story.append(Preformatted(text, styles["Code"], maxLineLength=90))
         else:
-            heading = kind.startswith("h")
-            text = text.removesuffix("#").rstrip() if heading else text
-            story.append(Paragraph(escape(text), styles["Heading2" if heading else "BodyText"]))
+            style = styles["Heading2" if kind.startswith("h") else "BodyText"]
+            story.append(Paragraph(escape(text), style))
         story.append(Spacer(1, 4))
     # invariant=1 leaves out the build time, so rebuilding gives an identical file.
     SimpleDocTemplate(str(path), title=path.stem, invariant=1).build(story)

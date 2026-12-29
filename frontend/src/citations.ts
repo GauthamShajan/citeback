@@ -1,0 +1,26 @@
+export type AnswerPart = { type: "text"; text: string } | { type: "citation"; number: number };
+
+/**
+ * Split an answer into text and citations, so "[1, 2]" becomes two citations.
+ * Numbers with no matching passage stay as plain text: they must not look clickable.
+ */
+export function splitAnswer(answer: string, passageNumbers: Set<number>): AnswerPart[] {
+  const parts: AnswerPart[] = [];
+  let position = 0;
+  for (const match of answer.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/g)) {
+    const numbers = match[1]!.split(",").map(Number);
+    if (!numbers.every((number) => passageNumbers.has(number))) continue;
+    if (match.index > position) {
+      parts.push({ type: "text", text: answer.slice(position, match.index) });
+    }
+    parts.push(...numbers.map((number) => ({ type: "citation" as const, number })));
+    position = match.index + match[0].length;
+  }
+  if (position < answer.length) parts.push({ type: "text", text: answer.slice(position) });
+  return parts;
+}
+
+/** "policy.pdf, page 2". Text files have no pages, so only the name is shown. */
+export function placeOf(source: { filename: string; kind: string; page_number: number }): string {
+  return source.kind === "pdf" ? `${source.filename}, page ${source.page_number}` : source.filename;
+}

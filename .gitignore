@@ -10,3 +10,4 @@ dist/
 # Local PostgreSQL data and downloaded embedding models
 backend/.localdb/
 backend/.models/
+*.egg-info/
