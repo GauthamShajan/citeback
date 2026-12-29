@@ -44,7 +44,7 @@ Open <http://localhost:8080>.
 
 ### Without Docker
 
-You need Python 3.12 or newer and Node 24. The `dev` extra includes a small PostgreSQL with pgvector that the back end starts by itself, so there is no database to install.
+You need Python 3.12 or newer and Node 24. The `dev` extra includes a small PostgreSQL with pgvector that the back end starts by itself, so there is no database to install. If that server crashes on your machine, as it did on one GitHub Actions Linux runner, set `DATABASE_URL` in `.env` to any PostgreSQL that has pgvector, or use Docker.
 
 Back end, on Windows:
 
