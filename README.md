@@ -105,11 +105,19 @@ How far to trust these numbers:
 - Re-ranking looked much better on the tuning half (94% in the top 5, against 75% for hybrid alone) than on this half (91% against 88%).
 - The questions were written for this project, not collected from real users.
 - Only retrieval is measured. The quality of the written answers is not.
-- Times are from a laptop CPU with 8 GB of memory.
+- Times are from a laptop CPU with 8 GB of memory and vary: a second run gave the same hit rates, but 1,010 ms for the last row.
 
-Run it yourself with `python evals/evaluate.py` from the `backend` folder.
+The chunk size and embedding model were compared on the tuning half, with hybrid search and re-ranking:
 
-<!-- sweep -->
+| Embedding model | Chunk size / overlap | Top 1 | Top 3 | Top 5 | MRR@10 |
+|---|---|---|---|---|---|
+| bge-small-en-v1.5 | 500 / 100 | 56% | 88% | 88% | 0.70 |
+| **bge-small-en-v1.5 (used by the app)** | **1000 / 200** | **56%** | **94%** | **94%** | **0.73** |
+| bge-small-en-v1.5 | 1500 / 300 | 56% | 78% | 88% | 0.69 |
+| all-MiniLM-L6-v2 | 500 / 100 | 56% | 91% | 91% | 0.71 |
+| all-MiniLM-L6-v2 | 1000 / 200 | 53% | 88% | 88% | 0.69 |
+
+To repeat this, run `evals/evaluate.py` from the `backend` folder with its Python. Add `--sweep` for the second table.
 
 ## Design decisions
 

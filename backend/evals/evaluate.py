@@ -19,10 +19,11 @@ import tempfile
 import time
 from pathlib import Path
 
+import pixeltable_pgserver
 import psycopg
 
 from app.config import Settings
-from app.db import local_database_url, migrate, open_pool
+from app.db import migrate, open_pool
 from app.embeddings import LocalEmbeddings, LocalReranker
 from app.ingest import ingest
 from app.retrieval import PassageRetriever
@@ -194,19 +195,20 @@ def main() -> None:
     settings = Settings()
 
     # A throwaway database, so evaluation never touches uploaded documents.
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
-        url = local_database_url(Path(folder))
-        if args.sweep:
-            print_sweep(url, settings, questions)
-            return
-        result = evaluate(url, settings, questions, SETUPS)
-        print(
-            f"\n{settings.embedding_model}, chunks of {settings.chunk_size} with "
-            f"{settings.chunk_overlap} overlap: {result['chunks']} chunks, "
-            f"ingested in {result['ingest_seconds']:.0f} s\n"
-        )
-        print_retrieval(result, questions)
-        print_gate(result, questions, settings.min_relevance)
+    # "delete" stops the server and removes its files when this script exits.
+    folder = tempfile.mkdtemp(prefix="citeback-eval-")
+    url = pixeltable_pgserver.get_server(folder, cleanup_mode="delete").get_uri()
+    if args.sweep:
+        print_sweep(url, settings, questions)
+        return
+    result = evaluate(url, settings, questions, SETUPS)
+    print(
+        f"\n{settings.embedding_model}, chunks of {settings.chunk_size} with "
+        f"{settings.chunk_overlap} overlap: {result['chunks']} chunks, "
+        f"ingested in {result['ingest_seconds']:.0f} s\n"
+    )
+    print_retrieval(result, questions)
+    print_gate(result, questions, settings.min_relevance)
 
 
 if __name__ == "__main__":
