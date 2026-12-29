@@ -2,12 +2,13 @@ export type AnswerPart = { type: "text"; text: string } | { type: "citation"; nu
 
 /**
  * Split an answer into text and citations, so "[1, 2]" becomes two citations.
+ * The pattern matches the one in backend/app/answering.py.
  * Numbers with no matching passage stay as plain text: they must not look clickable.
  */
 export function splitAnswer(answer: string, passageNumbers: Set<number>): AnswerPart[] {
   const parts: AnswerPart[] = [];
   let position = 0;
-  for (const match of answer.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/g)) {
+  for (const match of answer.matchAll(/\[(\d+(?:\s*,\s*\d+)*)(?:†[^\]]*)?\]/g)) {
     const numbers = match[1]!.split(",").map(Number);
     if (!numbers.every((number) => passageNumbers.has(number))) continue;
     if (match.index > position) {

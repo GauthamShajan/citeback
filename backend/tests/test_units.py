@@ -18,6 +18,7 @@ def test_fusion_keeps_the_order_of_a_single_ranking():
 
 def test_citations_are_ordered_unique_and_must_exist():
     assert cited_numbers("A [2]. B [1, 2]. C [9]. D [0].", passage_count=3) == [2, 1]
+    assert cited_numbers("A [3†L1-L4].", passage_count=3) == [3]
 
 
 @pytest.mark.parametrize(

@@ -58,7 +58,7 @@ def groq_events(monkeypatch):
         model = build_model(Settings(_env_file=None, groq_api_key="test-only"))
         passage = Document(
             "Refunds take ten days.",
-            metadata={"filename": "policy.pdf", "page_number": 2, "similarity": 0.9},
+            metadata={"filename": "policy.pdf", "page_number": 2, "relevance": 0.9},
         )
         return list(answer("How long do refunds take?", [passage], model, 0.5))
 

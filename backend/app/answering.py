@@ -35,8 +35,9 @@ PROMPT = ChatPromptTemplate.from_messages(
     ]
 )
 
-# Matches [1] and [1, 2].
-CITATION = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
+# Matches [1] and [1, 2], and [1†L3-L5], a style gpt-oss models sometimes fall back to.
+# frontend/src/citations.ts uses the same pattern.
+CITATION = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)(?:†[^\]]*)?\]")
 
 Event = tuple[str, dict]
 
@@ -106,7 +107,7 @@ def _explain(error: Exception) -> str:
 
 
 def answer(
-    question: str, passages: list[Document], model: BaseChatModel | None, min_similarity: float
+    question: str, passages: list[Document], model: BaseChatModel | None, min_relevance: float
 ) -> Iterator[Event]:
     """Yield events: passages, then token (many), then exactly one done or error."""
     yield (
@@ -119,8 +120,8 @@ def answer(
         },
     )
 
-    # First gate: when nothing is close to the question, do not call the model at all.
-    if max((p.metadata["similarity"] for p in passages), default=0.0) < min_similarity:
+    # First gate: when no passage is related to the question, do not call the model at all.
+    if all(p.metadata["relevance"] < min_relevance for p in passages):
         yield "done", {"status": "not_found", "cited": []}
         return
 

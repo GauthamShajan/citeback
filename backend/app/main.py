@@ -17,10 +17,10 @@ from pydantic import BaseModel, Field
 from .answering import answer, build_model
 from .config import Settings
 from .db import local_database_url, migrate, open_pool
-from .embeddings import LocalEmbeddings
+from .embeddings import LocalEmbeddings, LocalReranker
 from .ingest import DOCUMENT_COLUMNS, DuplicateDocument, ingest
 from .loading import UnreadableDocument
-from .retrieval import PassageRetriever
+from .retrieval import PassageRetriever, Rerank
 
 
 class Question(BaseModel):
@@ -35,9 +35,10 @@ def to_sse(events: Iterator[tuple[str, dict]]) -> Iterator[str]:
 def create_app(
     settings: Settings | None = None,
     embeddings: Embeddings | None = None,
+    rerank: Rerank | None = None,
     model: BaseChatModel | None = None,
 ) -> FastAPI:
-    """Build the app. Tests pass in fakes for the embeddings and the language model."""
+    """Build the app. Tests pass in fakes for the three models."""
     settings = settings or Settings()
 
     @asynccontextmanager
@@ -45,6 +46,7 @@ def create_app(
         url = settings.database_url or local_database_url()
         migrate(url, settings)
         app.state.embeddings = embeddings or LocalEmbeddings(settings)
+        app.state.rerank = rerank or LocalReranker(settings)
         app.state.model = model or build_model(settings)
         with open_pool(url) as pool:
             app.state.pool = pool
@@ -124,9 +126,10 @@ def create_app(
             embeddings=request.app.state.embeddings,
             mode=settings.retrieval_mode,
             k=settings.top_k,
+            rerank=request.app.state.rerank,
         )
         passages = retriever.invoke(body.question)
-        events = answer(body.question, passages, request.app.state.model, settings.min_similarity)
+        events = answer(body.question, passages, request.app.state.model, settings.min_relevance)
         return StreamingResponse(
             to_sse(events),
             media_type="text/event-stream",

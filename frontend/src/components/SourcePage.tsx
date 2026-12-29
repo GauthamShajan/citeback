@@ -10,6 +10,16 @@ export function SourcePage({ passage, onClose }: Props) {
   const [page, setPage] = useState<SourcePageData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const highlight = useRef<HTMLElement>(null);
+  const panel = useRef<HTMLElement>(null);
+
+  // Move keyboard focus into the panel, and back to the citation when it closes.
+  useEffect(() => {
+    const before = document.activeElement;
+    panel.current?.focus({ preventScroll: true });
+    return () => {
+      if (before instanceof HTMLElement) before.focus();
+    };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -36,7 +46,7 @@ export function SourcePage({ passage, onClose }: Props) {
   }, [onClose]);
 
   return (
-    <section className="source" aria-label="Source page">
+    <section className="source" aria-label="Source page" tabIndex={-1} ref={panel}>
       <header className="source__header">
         <div>
           <h2>{passage.filename}</h2>

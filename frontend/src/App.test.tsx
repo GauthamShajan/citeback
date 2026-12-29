@@ -78,9 +78,8 @@ test("a citation opens its page with the exact passage highlighted", async () =>
   render(<App />);
   await askQuestion();
 
-  await userEvent.click(
-    await screen.findByRole("button", { name: "Passage 1: policy.pdf, page 1" }),
-  );
+  const citation = await screen.findByRole("button", { name: "Passage 1: policy.pdf, page 1" });
+  await userEvent.click(citation);
 
   const source = await screen.findByRole("region", { name: "Source page" });
   const highlight = await within(source).findByText("Refunds take ten days.");
@@ -90,6 +89,7 @@ test("a citation opens its page with the exact passage highlighted", async () =>
 
   await userEvent.keyboard("{Escape}");
   expect(screen.queryByRole("region", { name: "Source page" })).not.toBeInTheDocument();
+  expect(citation).toHaveFocus();
 });
 
 test("says so when the documents do not contain the answer", async () => {

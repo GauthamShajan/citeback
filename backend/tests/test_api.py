@@ -1,8 +1,11 @@
 import json
 
 import pytest
+from conftest import WordHashEmbeddings
+from fastapi.testclient import TestClient
 
 from app.db import migrate
+from app.main import create_app
 
 LEAVE = b"Employees receive twenty four days of paid leave each year."
 PARKING = b"Visitors must park bicycles behind the north gate."
@@ -84,6 +87,18 @@ def test_every_retrieval_mode_finds_the_passage(make_client, mode):
     upload(client, "parking.txt", PARKING)
     events = ask(client, "Where do visitors park bicycles?")
     assert events[0][1]["passages"][0]["filename"] == "parking.txt"
+
+
+def test_reranking_overrules_the_search_order(settings):
+    def prefer_parking(question, passages):
+        return [9.0 if "gate" in passage else 2.0 for passage in passages]
+
+    app = create_app(settings, WordHashEmbeddings(), prefer_parking)
+    with TestClient(app) as client:
+        upload(client)
+        upload(client, "parking.txt", PARKING)
+        found = ask(client, "How many days of paid leave do employees receive?")[0][1]["passages"]
+    assert [p["filename"] for p in found] == ["parking.txt", "leave.txt"]
 
 
 def test_passage_view_locates_the_passage_in_its_page(make_client, make_pdf):

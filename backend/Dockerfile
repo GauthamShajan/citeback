@@ -10,10 +10,10 @@ RUN mkdir app && touch app/__init__.py \
     && pip install --no-cache-dir . \
     && pip uninstall --yes citeback
 
-# Bake the embedding model into the image, so the container starts without a download.
+# Bake both local models into the image, so the container starts without a download.
 ENV MODEL_CACHE_DIR=/srv/.models
 COPY app ./app
-RUN python -c "from app.config import Settings; from app.embeddings import LocalEmbeddings; LocalEmbeddings(Settings())" \
+RUN python -c "from app.config import Settings; from app.embeddings import LocalEmbeddings, LocalReranker; LocalEmbeddings(Settings()); LocalReranker(Settings())" \
     && chown -R app .models
 
 USER app

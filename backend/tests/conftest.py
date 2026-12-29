@@ -31,6 +31,12 @@ class WordHashEmbeddings(Embeddings):
         return [self.embed_query(text) for text in texts]
 
 
+def count_shared_words(question: str, passages: list[str]) -> list[float]:
+    """Stands in for the re-ranker."""
+    words = set(re.findall(r"[a-z]+", question.lower()))
+    return [float(len(words & set(re.findall(r"[a-z]+", p.lower())))) for p in passages]
+
+
 @pytest.fixture(scope="session")
 def database_url(tmp_path_factory) -> str:
     return os.environ.get("TEST_DATABASE_URL") or local_database_url(tmp_path_factory.mktemp("pg"))
@@ -41,9 +47,7 @@ def settings(database_url) -> Settings:
     with psycopg.connect(database_url) as conn:
         conn.execute("DROP TABLE IF EXISTS chunks, pages, documents, app_meta")
     # _env_file=None keeps a developer's real .env, and its key, out of the tests.
-    return Settings(
-        _env_file=None, database_url=database_url, groq_api_key=None, min_similarity=0.2
-    )
+    return Settings(_env_file=None, database_url=database_url, groq_api_key=None, min_relevance=1.0)
 
 
 @pytest.fixture
@@ -55,7 +59,9 @@ def make_client(settings):
         model = None
         if reply is not None:
             model = GenericFakeChatModel(messages=iter([AIMessage(reply)] * 5))
-        app = create_app(settings.model_copy(update=overrides), WordHashEmbeddings(), model)
+        app = create_app(
+            settings.model_copy(update=overrides), WordHashEmbeddings(), count_shared_words, model
+        )
         client = TestClient(app)
         client.__enter__()
         clients.append(client)

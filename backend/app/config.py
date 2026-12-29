@@ -24,6 +24,11 @@ class Settings(BaseSettings):
 
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_dim: int = 384
+    # The bge models were trained with this text in front of search queries, but not
+    # in front of passages. Clear it when switching to another kind of model.
+    query_prefix: str = "Represent this sentence for searching relevant passages: "
+    # Re-orders the search results.
+    rerank_model: str = "Xenova/ms-marco-MiniLM-L-6-v2"
     model_cache_dir: Path = BACKEND_DIR / ".models"
 
     chunk_size: int = 1000
@@ -31,7 +36,9 @@ class Settings(BaseSettings):
 
     retrieval_mode: RetrievalMode = "hybrid"
     top_k: int = 5
-    min_similarity: float = 0.6
+    # Below this re-ranker score, a question counts as unrelated to the documents.
+    # Chosen with backend/evals; a different RERANK_MODEL needs a different value.
+    min_relevance: float = -7.5
 
     max_upload_mb: int = 20
 

@@ -29,4 +29,5 @@ test("citations become parts, and unknown numbers stay text", () => {
     { type: "citation", number: 2 },
     { type: "text", text: ". No [9]." },
   ]);
+  expect(splitAnswer("[2†L1-L4]", new Set([2]))).toEqual([{ type: "citation", number: 2 }]);
 });

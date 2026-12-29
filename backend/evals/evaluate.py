@@ -1,7 +1,7 @@
 """Measure how often retrieval finds the passage that answers a question.
 
-    python evals/evaluate.py            the app's current settings
-    python evals/evaluate.py --sweep    also other chunk sizes and another model
+    python evals/evaluate.py            the app's current settings (about 2 minutes)
+    python evals/evaluate.py --sweep    other chunk sizes and another model (slower)
 
 Every question comes with a quote from the corpus that answers it. A retrieved
 passage counts as a hit when it contains at least half of that quote. Quotes, unlike
@@ -23,12 +23,19 @@ import psycopg
 
 from app.config import Settings
 from app.db import local_database_url, migrate, open_pool
-from app.embeddings import LocalEmbeddings
+from app.embeddings import LocalEmbeddings, LocalReranker
 from app.ingest import ingest
 from app.retrieval import PassageRetriever
 
 HERE = Path(__file__).parent
-MODES = ("vector", "keyword", "hybrid")
+# Name in the report, search mode, and whether results are re-ranked.
+SETUPS = [
+    ("vector", "vector", False),
+    ("keyword", "keyword", False),
+    ("hybrid", "hybrid", False),
+    ("hybrid + re-rank", "hybrid", True),
+]
+APP_SETUP = SETUPS[-1]
 DEPTH = 10  # How far down the ranking to look for MRR.
 
 
@@ -53,11 +60,12 @@ def contains_quote(passage: dict, file: str, place: tuple[int, int, int]) -> boo
     return overlap >= (end - start) / 2
 
 
-def evaluate(url: str, settings: Settings, questions: dict) -> dict:
+def evaluate(url: str, settings: Settings, questions: dict, setups: list) -> dict:
     with psycopg.connect(url) as conn:
         conn.execute("DROP TABLE IF EXISTS chunks, pages, documents, app_meta")
     migrate(url, settings)
     embeddings = LocalEmbeddings(settings)
+    reranker = LocalReranker(settings)
 
     with open_pool(url) as pool:
         started = time.perf_counter()
@@ -70,53 +78,51 @@ def evaluate(url: str, settings: Settings, questions: dict) -> dict:
                 chunk_size=settings.chunk_size,
                 chunk_overlap=settings.chunk_overlap,
             )
-        ingest_seconds = time.perf_counter() - started
+        result = {"ingest_seconds": time.perf_counter() - started, "setups": {}}
 
+        pages: dict[str, list[dict]] = {}
         with pool.connection() as conn:
-            chunk_count = conn.execute("SELECT count(*) AS n FROM chunks").fetchone()["n"]
-            pages: dict[str, list[dict]] = {}
+            result["chunks"] = conn.execute("SELECT count(*) AS n FROM chunks").fetchone()["n"]
             for row in conn.execute(
                 "SELECT filename, page_number, content FROM pages "
                 "JOIN documents ON id = document_id"
             ):
                 pages.setdefault(row["filename"], []).append(row)
 
-        places = [find_quote(pages[q["file"]], q["evidence"]) for q in questions["answerable"]]
-        ranks: dict[str, list[int | None]] = {}
-        latencies: dict[str, float] = {}
-        for mode in MODES:
-            retriever = PassageRetriever(pool=pool, embeddings=embeddings, mode=mode, k=DEPTH)
-            ranks[mode], times = [], []
-            for question, place in zip(questions["answerable"], places, strict=True):
+        for name, mode, use_reranker in setups:
+            retriever = PassageRetriever(
+                pool=pool,
+                embeddings=embeddings,
+                mode=mode,
+                k=DEPTH,
+                rerank=reranker if use_reranker else None,
+            )
+            ranks, times, relevance = [], [], []
+            for question in questions["answerable"]:
+                place = find_quote(pages[question["file"]], question["evidence"])
                 started = time.perf_counter()
-                found = retriever.invoke(question["question"])
+                found = [p.metadata for p in retriever.invoke(question["question"])]
                 times.append(time.perf_counter() - started)
                 hits = (
                     rank
                     for rank, passage in enumerate(found, start=1)
-                    if contains_quote(passage.metadata, question["file"], place)
+                    if contains_quote(passage, question["file"], place)
                 )
-                ranks[mode].append(next(hits, None))
-            latencies[mode] = statistics.median(times) * 1000
+                ranks.append(next(hits, None))
+                if use_reranker:
+                    relevance.append(found[0]["relevance"])
+            result["setups"][name] = {
+                "ranks": ranks,
+                "ms": statistics.median(times) * 1000,
+                "relevance": relevance,
+            }
 
-        # The gate sees the passages the app would show, so it uses the app's mode and k.
-        retriever = PassageRetriever(
-            pool=pool, embeddings=embeddings, mode=settings.retrieval_mode, k=settings.top_k
-        )
-
-        def best_similarity(question: dict) -> float:
-            return max(p.metadata["similarity"] for p in retriever.invoke(question["question"]))
-
-        return {
-            "chunks": chunk_count,
-            "ingest_seconds": ingest_seconds,
-            "ranks": ranks,
-            "latency_ms": latencies,
-            "similarity": {
-                kind: [best_similarity(q) for q in questions[kind]]
-                for kind in ("answerable", "unanswerable")
-            },
-        }
+        if any(use_reranker for _, _, use_reranker in setups):
+            result["unanswerable"] = [
+                retriever.invoke(q["question"])[0].metadata["relevance"]
+                for q in questions["unanswerable"]
+            ]
+    return result
 
 
 def scores(ranks: list[int | None]) -> str:
@@ -127,39 +133,61 @@ def scores(ranks: list[int | None]) -> str:
     return f"{hit(1)} | {hit(3)} | {hit(5)} | {mrr:.2f}"
 
 
-def print_retrieval(result: dict) -> None:
+def print_retrieval(result: dict, questions: dict) -> None:
+    styles = [q["style"] for q in questions["answerable"]]
     print("| Search | Questions | Hit@1 | Hit@3 | Hit@5 | MRR@10 | Median time |")
     print("|---|---|---|---|---|---|---|")
-    for mode in MODES:
-        for name, part in (("tune", slice(0, None, 2)), ("test", slice(1, None, 2))):
-            ranks = result["ranks"][mode][part]
-            time_ms = result["latency_ms"][mode]
-            print(f"| {mode} | {name} ({len(ranks)}) | {scores(ranks)} | {time_ms:.0f} ms |")
+    for half, offset in (("tune", 0), ("test", 1)):
+        for name, setup in result["setups"].items():
+            ranks = setup["ranks"][offset::2]
+            print(f"| {name} | {half}, all {len(ranks)} | {scores(ranks)} | {setup['ms']:.0f} ms |")
+    for style in ("paraphrase", "exact"):
+        for name, setup in result["setups"].items():
+            pairs = zip(setup["ranks"], styles, strict=True)
+            ranks = [r for r, s in list(pairs)[1::2] if s == style]
+            print(f"| {name} | test, {style} {len(ranks)} | {scores(ranks)} | |")
 
 
-def print_gate(result: dict, questions: dict, current: float) -> None:
-    similarity = result["similarity"]
+def print_gate(result: dict, questions: dict, limit: float) -> None:
     topics = [q["topic"] for q in questions["unanswerable"]]
-    print(
-        "\n| Minimum similarity | Questions | Answerable wrongly refused | "
-        "Off-topic refused | PostgreSQL but not in corpus, refused |"
-    )
-    print("|---|---|---|---|---|")
-    for limit in sorted({0.50, 0.55, 0.60, 0.65, 0.70, current}):
-        for name, offset in (("tune", 0), ("test", 1)):
-            real = similarity["answerable"][offset::2]
-            cells = [f"{sum(s < limit for s in real)} of {len(real)}"]
-            for topic in ("other", "postgres"):
-                pairs = zip(topics, similarity["unanswerable"], strict=True)
-                fake = [s for t, s in pairs if t == topic][offset::2]
-                cells.append(f"{sum(s < limit for s in fake)} of {len(fake)}")
-            mark = " (current)" if limit == current else ""
-            print(f"| {limit:.2f}{mark} | {name} | {' | '.join(cells)} |")
+    print(f"\nQuestions refused before the language model is called (relevance below {limit}):\n")
+    print("| Questions | Answerable (should be 0) | Off-topic | PostgreSQL, but not in corpus |")
+    print("|---|---|---|---|")
+    for half, offset in (("tune", 0), ("test", 1)):
+        groups = [result["setups"][APP_SETUP[0]]["relevance"][offset::2]]
+        for topic in ("other", "postgres"):
+            pairs = zip(topics, result["unanswerable"], strict=True)
+            groups.append([score for t, score in pairs if t == topic][offset::2])
+        cells = [f"{sum(score < limit for score in group)} of {len(group)}" for group in groups]
+        print(f"| {half} | {' | '.join(cells)} |")
+
+
+def print_sweep(url: str, settings: Settings, questions: dict) -> None:
+    tune = {"answerable": questions["answerable"][::2], "unanswerable": []}
+    bge = {"embedding_model": settings.embedding_model}
+    minilm = {"embedding_model": "sentence-transformers/all-MiniLM-L6-v2", "query_prefix": ""}
+    print("\nOther settings, tune questions only, hybrid + re-rank:\n")
+    print("| Embedding model | Chunk size / overlap | Chunks | Hit@1 | Hit@3 | Hit@5 | MRR@10 |")
+    print("|---|---|---|---|---|---|---|")
+    for model, size, overlap in [
+        (bge, 500, 100),
+        (bge, 1000, 200),
+        (bge, 1500, 300),
+        (minilm, 500, 100),
+        (minilm, 1000, 200),
+    ]:
+        changed = settings.model_copy(
+            update={**model, "chunk_size": size, "chunk_overlap": overlap}
+        )
+        result = evaluate(url, changed, tune, [APP_SETUP])
+        name = model["embedding_model"].split("/")[1]
+        ranks = result["setups"][APP_SETUP[0]]["ranks"]
+        print(f"| {name} | {size} / {overlap} | {result['chunks']} | {scores(ranks)} |", flush=True)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--sweep", action="store_true")
+    parser.add_argument("--sweep", action="store_true", help="compare other settings instead")
     args = parser.parse_args()
 
     questions = json.loads((HERE / "questions.json").read_text("utf-8"))
@@ -168,33 +196,17 @@ def main() -> None:
     # A throwaway database, so evaluation never touches uploaded documents.
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         url = local_database_url(Path(folder))
-        result = evaluate(url, settings, questions)
+        if args.sweep:
+            print_sweep(url, settings, questions)
+            return
+        result = evaluate(url, settings, questions, SETUPS)
         print(
             f"\n{settings.embedding_model}, chunks of {settings.chunk_size} with "
             f"{settings.chunk_overlap} overlap: {result['chunks']} chunks, "
             f"ingested in {result['ingest_seconds']:.0f} s\n"
         )
-        print_retrieval(result)
-        print_gate(result, questions, settings.min_similarity)
-
-        if args.sweep:
-            print("\nTune questions only, hybrid search:\n")
-            print("| Model | Chunk size / overlap | Chunks | Hit@1 | Hit@3 | Hit@5 | MRR@10 |")
-            print("|---|---|---|---|---|---|---|")
-            minilm = "sentence-transformers/all-MiniLM-L6-v2"
-            for model, size, overlap in [
-                (settings.embedding_model, 500, 100),
-                (settings.embedding_model, 1000, 200),
-                (settings.embedding_model, 1500, 300),
-                (minilm, 500, 100),
-                (minilm, 1000, 200),
-            ]:
-                changed = settings.model_copy(
-                    update={"embedding_model": model, "chunk_size": size, "chunk_overlap": overlap}
-                )
-                r = evaluate(url, changed, questions)
-                tune = scores(r["ranks"]["hybrid"][::2])
-                print(f"| {model.split('/')[1]} | {size} / {overlap} | {r['chunks']} | {tune} |")
+        print_retrieval(result, questions)
+        print_gate(result, questions, settings.min_relevance)
 
 
 if __name__ == "__main__":

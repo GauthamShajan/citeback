@@ -1,8 +1,11 @@
 """Find the passages most likely to answer a question.
 
-Two searches run against PostgreSQL. Vector search matches meaning, keyword search
-matches exact terms such as setting names. Hybrid mode merges both rankings.
+1. Two searches run against PostgreSQL. Vector search matches meaning, keyword search
+   matches exact terms such as setting names. Hybrid mode merges both rankings.
+2. A slower, more accurate model re-orders the best results of step 1.
 """
+
+from collections.abc import Callable
 
 import numpy as np
 from langchain_core.callbacks import CallbackManagerForRetrieverRun
@@ -14,7 +17,10 @@ from pydantic import ConfigDict
 
 from .config import RetrievalMode
 
-# How many results each search contributes before merging.
+# Takes a question and passages, and returns one relevance score per passage.
+Rerank = Callable[[str, list[str]], list[float]]
+
+# How many results each search contributes, and how many are re-ranked.
 CANDIDATES = 20
 
 VECTOR_SEARCH = """
@@ -61,6 +67,7 @@ class PassageRetriever(BaseRetriever):
     embeddings: Embeddings
     mode: RetrievalMode = "hybrid"
     k: int = 5
+    rerank: Rerank | None = None  # Only the evaluation leaves this out.
 
     def _get_relevant_documents(
         self, query: str, *, run_manager: CallbackManagerForRetrieverRun
@@ -80,8 +87,16 @@ class PassageRetriever(BaseRetriever):
             rankings = [
                 [row["id"] for row in conn.execute(sql, params).fetchall()] for sql in searches
             ]
-            best = reciprocal_rank_fusion(rankings)[: self.k]
+            best = reciprocal_rank_fusion(rankings)[: params["limit"] if self.rerank else self.k]
             rows = conn.execute(FETCH, {"vector": params["vector"], "ids": best}).fetchall()
 
         by_id = {row["id"]: row for row in rows}
-        return [Document(by_id[i].pop("content"), metadata=by_id[i]) for i in best if i in by_id]
+        passages = [
+            Document(by_id[i].pop("content"), metadata=by_id[i]) for i in best if i in by_id
+        ]
+        if self.rerank and passages:
+            relevance = self.rerank(query, [p.page_content for p in passages])
+            for passage, score in zip(passages, relevance, strict=True):
+                passage.metadata["relevance"] = score
+            passages.sort(key=lambda p: -p.metadata["relevance"])
+        return passages[: self.k]

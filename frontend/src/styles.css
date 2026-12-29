@@ -396,6 +396,10 @@ button:disabled {
   padding: 1.5rem 1.5rem 0;
 }
 
+.source:focus {
+  outline: none;
+}
+
 .source__header {
   display: flex;
   justify-content: space-between;
