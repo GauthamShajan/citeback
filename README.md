@@ -2,6 +2,8 @@
 
 Ask questions about your own documents and get answers that point to the exact passage they came from. Click a citation and the source page opens with that passage highlighted. If the documents do not contain the answer, Citeback says so instead of guessing.
 
+![Citeback answering a question about PostgreSQL indexes, with the cited passage highlighted in the source page](docs/citeback-citation.png)
+
 - **Back end:** Python, FastAPI, LangChain
 - **Search:** PostgreSQL with pgvector, keyword search, and a local re-ranking model
 - **Answers:** Groq API, streamed word by word
@@ -29,6 +31,10 @@ flowchart LR
 ```
 
 Your files, embeddings and searches stay on your machine. Only the question and the five best passages are sent to Groq.
+
+When the documents do not cover a question, it looks like this:
+
+![Citeback replying that the documents do not contain an answer](docs/citeback-not-found.png)
 
 ## Run it
 
