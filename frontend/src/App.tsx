@@ -7,9 +7,8 @@ import {
   uploadDocument,
   type DocumentInfo,
   type Health,
-  type Passage,
 } from "./api";
-import { Conversation, type Turn } from "./components/Conversation";
+import { Conversation, type OpenSource, type Turn } from "./components/Conversation";
 import { Library, type UploadProblem } from "./components/Library";
 import { SourcePage } from "./components/SourcePage";
 
@@ -22,7 +21,7 @@ export function App() {
   const [uploading, setUploading] = useState<string | null>(null);
   const [problems, setProblems] = useState<UploadProblem[]>([]);
   const [turns, setTurns] = useState<Turn[]>([]);
-  const [source, setSource] = useState<Passage | null>(null);
+  const [source, setSource] = useState<OpenSource | null>(null);
   const running = useRef<AbortController | null>(null);
 
   async function load() {
@@ -60,7 +59,7 @@ export function App() {
     try {
       await deleteDocument(document.id);
       setDocuments((current) => current?.filter((d) => d.id !== document.id) ?? null);
-      setSource((current) => (current?.document_id === document.id ? null : current));
+      setSource((current) => (current?.passage.document_id === document.id ? null : current));
     } catch (error) {
       setProblems([{ filename: document.filename, message: messageOf(error) }]);
     }
@@ -105,6 +104,7 @@ export function App() {
     <div className={source ? "app app--source-open" : "app"}>
       <Library
         documents={documents}
+        openDocumentId={source?.passage.document_id ?? null}
         loadError={loadError}
         onRetry={load}
         maxUploadMb={health?.max_upload_mb ?? null}
@@ -115,14 +115,14 @@ export function App() {
       />
       <Conversation
         turns={turns}
-        hasDocuments={Boolean(documents?.length)}
+        documentCount={documents?.length ?? 0}
         canAnswer={health?.can_answer ?? true}
-        openPassageId={source?.id ?? null}
+        open={source}
         onAsk={submit}
         onStop={() => running.current?.abort()}
         onOpen={setSource}
       />
-      {source && <SourcePage passage={source} onClose={() => setSource(null)} />}
+      {source && <SourcePage passage={source.passage} claim={source.claim} onClose={() => setSource(null)} />}
     </div>
   );
 }

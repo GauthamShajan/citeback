@@ -1,8 +1,8 @@
 # Citeback
 
-Ask questions about your own documents and get answers that point to the exact passage they came from. Click a citation and the source page opens with that passage highlighted. If the documents do not contain the answer, Citeback says so instead of guessing.
+Ask questions about your own documents and get answers that point to the exact passage they came from. Click a citation and the source page opens at that passage, with the sentence that best matches the answer highlighted. If the documents do not contain the answer, Citeback says so instead of guessing.
 
-![Citeback answering a question about PostgreSQL indexes, with the cited passage highlighted in the source page](docs/citeback-citation.png)
+![Citeback answering a question about PostgreSQL indexes, with the supporting sentence highlighted in the source page](docs/citeback-citation.png)
 
 - **Back end:** Python, FastAPI, LangChain
 - **Search:** PostgreSQL with pgvector, keyword search, and a local re-ranking model
@@ -142,7 +142,9 @@ To repeat the tables, run `evals/evaluate.py` from the `backend` folder with its
 
 **Two searches, then a re-ranker.** Vector search matches meaning, and keyword search matches exact terms such as setting names. Their scores are on different scales, so the rankings are merged by position (reciprocal rank fusion). The re-ranker reads the question and a passage together, which is more accurate than comparing two embeddings but too slow to run on every chunk, so it only sees the best 20.
 
-**Every chunk knows its place.** Each chunk stores where it starts and ends in its page. The highlight in the UI is that exact slice of the page text, not a search for similar words.
+**Every chunk knows its place.** Each chunk stores where it starts and ends in its page. The line beside a passage in the UI marks that exact slice of the page text, not a search for similar words.
+
+**The highlighted sentence is a word match.** Inside the cited passage, the front end highlights the sentence that shares the most words with the statement in the answer. Rarer words count for more. This compares words, not meaning, so it can pick a nearby sentence, and when no sentence is a clear match it highlights none. The line beside the whole passage is always there.
 
 **Citations are checked.** The model cites passages by number, and the server ignores any number it did not supply. An answer with no valid citation is shown with a warning. This proves the passage exists, not that it supports the sentence, which is why the source is one click away.
 
