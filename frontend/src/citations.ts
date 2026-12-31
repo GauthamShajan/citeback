@@ -21,6 +21,15 @@ export function splitAnswer(answer: string, passageNumbers: Set<number>): Answer
   return parts;
 }
 
+/** What the answer says just before the citation at this position: its sentence, without markers. */
+export function claimAt(parts: AnswerPart[], index: number): string {
+  let before = "";
+  for (const part of parts.slice(0, index)) before += part.type === "text" ? part.text : " ";
+  // The stop may come before the citation, as in "Ten days. [1]", so drop it before looking back.
+  const written = before.replace(/[\s.!?]+$/, "");
+  return written.split(/(?<=[.!?])\s+(?=\S*\p{Lu})|\n+/u).at(-1)!.replace(/^[\s.]+/, "");
+}
+
 /** "policy.pdf, page 2". Text files have no pages, so only the name is shown. */
 export function placeOf(source: { filename: string; kind: string; page_number: number }): string {
   return source.kind === "pdf" ? `${source.filename}, page ${source.page_number}` : source.filename;

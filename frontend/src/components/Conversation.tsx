@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { AnswerStatus, Passage } from "../api";
-import { placeOf, splitAnswer } from "../citations";
+import { claimAt, placeOf, splitAnswer } from "../citations";
 
 export interface Turn {
   id: string;
@@ -12,25 +12,42 @@ export interface Turn {
   error: string | null;
 }
 
+/** The passage shown in the source panel, and what the answer says about it, if anything. */
+export interface OpenSource {
+  turnId: string;
+  passage: Passage;
+  claim: string | null;
+}
+
 interface Props {
   turns: Turn[];
-  hasDocuments: boolean;
+  documentCount: number;
   canAnswer: boolean;
-  openPassageId: number | null;
+  open: OpenSource | null;
   onAsk: (question: string) => void;
   onStop: () => void;
-  onOpen: (passage: Passage) => void;
+  onOpen: (source: OpenSource) => void;
 }
 
 export function Conversation(props: Props) {
-  const { turns, hasDocuments, canAnswer } = props;
+  const { turns, documentCount, canAnswer, open } = props;
+  const hasDocuments = documentCount > 0;
   const [question, setQuestion] = useState("");
   const latest = useRef<HTMLElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
   const working = turns.at(-1)?.status === "working";
 
   useEffect(() => {
     latest.current?.scrollIntoView({ block: "start", behavior: "smooth" });
   }, [turns.length]);
+
+  // The source panel takes some of the room, so keep the citation it belongs to in view.
+  useEffect(() => {
+    if (!open) return;
+    scroller.current
+      ?.querySelector('.citation[aria-pressed="true"]')
+      ?.scrollIntoView({ block: "nearest" });
+  }, [open]);
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -42,7 +59,7 @@ export function Conversation(props: Props) {
 
   return (
     <main className="conversation">
-      <div className="turns">
+      <div className="turns" ref={scroller}>
         {turns.length === 0 && (
           <div className="welcome">
             <h2>
@@ -51,8 +68,8 @@ export function Conversation(props: Props) {
                 : "Add a document, then ask it a question"}
             </h2>
             <p>
-              Every answer comes from your files. Each coloured number opens the page it came from,
-              with the passage highlighted.
+              Every answer comes from your files. The number after each statement opens the page it
+              came from, at the passage that supports it.
             </p>
           </div>
         )}
@@ -63,7 +80,7 @@ export function Conversation(props: Props) {
             ref={index === turns.length - 1 ? latest : undefined}
           >
             <h2 className="turn__question">{turn.question}</h2>
-            <Answer turn={turn} openPassageId={props.openPassageId} onOpen={props.onOpen} />
+            <Answer turn={turn} open={open} onOpen={props.onOpen} />
           </article>
         ))}
       </div>
@@ -91,6 +108,10 @@ export function Conversation(props: Props) {
             }
           }}
         />
+        <span className="ask__scope">
+          {documentCount === 1 && "Searches your document"}
+          {documentCount > 1 && `Searches all ${documentCount} documents`}
+        </span>
         {working ? (
           <button type="button" className="button" onClick={props.onStop}>
             Stop
@@ -107,31 +128,44 @@ export function Conversation(props: Props) {
 
 interface AnswerProps {
   turn: Turn;
-  openPassageId: number | null;
-  onOpen: (passage: Passage) => void;
+  open: OpenSource | null;
+  onOpen: (source: OpenSource) => void;
 }
 
-function Answer({ turn, openPassageId, onOpen }: AnswerProps) {
+function Answer({ turn, open, onOpen }: AnswerProps) {
   const byNumber = new Map(turn.passages.map((passage) => [passage.number, passage]));
   const cited = turn.passages.filter((passage) => turn.cited.includes(passage.number));
   const others = turn.passages.filter((passage) => !turn.cited.includes(passage.number));
   const finished = turn.status !== "working";
+  const parts = splitAnswer(turn.answer, new Set(byNumber.keys()));
+  const openPassageId = open?.turnId === turn.id ? open.passage.id : null;
+
+  function openAt(passage: Passage, index: number) {
+    onOpen({ turnId: turn.id, passage, claim: index < 0 ? null : claimAt(parts, index) });
+  }
+
+  // From the list, a passage opens as it would from the first place the answer cites it.
+  const openFromList = (passage: Passage) =>
+    openAt(
+      passage,
+      parts.findIndex((part) => part.type === "citation" && part.number === passage.number),
+    );
 
   return (
     <>
       {turn.answer && (
         <p className="answer">
-          {splitAnswer(turn.answer, new Set(byNumber.keys())).map((part, index) => {
+          {parts.map((part, index) => {
             if (part.type === "text") return <span key={index}>{part.text}</span>;
             const passage = byNumber.get(part.number)!;
             return (
               <button
                 key={index}
                 type="button"
-                className={`citation highlight-${part.number}`}
+                className="number citation"
                 aria-label={`Passage ${part.number}: ${placeOf(passage)}`}
                 aria-pressed={passage.id === openPassageId}
-                onClick={() => onOpen(passage)}
+                onClick={() => openAt(passage, index)}
               >
                 {part.number}
               </button>
@@ -163,21 +197,27 @@ function Answer({ turn, openPassageId, onOpen }: AnswerProps) {
       )}
 
       {finished && cited.length > 0 && (
-        <PassageList passages={cited} openPassageId={openPassageId} onOpen={onOpen} />
+        <PassageList passages={cited} openPassageId={openPassageId} onOpen={openFromList} />
       )}
       {finished && others.length > 0 && (
         <details className="others" open={turn.status === "failed"}>
           <summary>
             {cited.length ? "Other passages found" : "Closest passages found"} ({others.length})
           </summary>
-          <PassageList passages={others} openPassageId={openPassageId} onOpen={onOpen} />
+          <PassageList passages={others} openPassageId={openPassageId} onOpen={openFromList} />
         </details>
       )}
     </>
   );
 }
 
-function PassageList({ passages, openPassageId, onOpen }: { passages: Passage[] } & Omit<AnswerProps, "turn">) {
+interface PassageListProps {
+  passages: Passage[];
+  openPassageId: number | null;
+  onOpen: (passage: Passage) => void;
+}
+
+function PassageList({ passages, openPassageId, onOpen }: PassageListProps) {
   return (
     <ul className="passages">
       {passages.map((passage) => (
@@ -187,7 +227,7 @@ function PassageList({ passages, openPassageId, onOpen }: { passages: Passage[] 
             aria-pressed={passage.id === openPassageId}
             onClick={() => onOpen(passage)}
           >
-            <span className={`passages__number highlight-${passage.number}`}>{passage.number}</span>
+            <span className="number">{passage.number}</span>
             <span className="passages__place">{placeOf(passage)}</span>
             <span className="passages__text">{passage.content}</span>
           </button>

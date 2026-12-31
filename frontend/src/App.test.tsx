@@ -58,7 +58,7 @@ async function askQuestion(text = "How long do refunds take?") {
 
 afterEach(() => vi.unstubAllGlobals());
 
-test("a citation opens its page with the exact passage highlighted", async () => {
+test("a citation opens its page with the supporting sentence highlighted", async () => {
   serve({
     ...base(),
     "POST /api/ask": stream([
@@ -90,6 +90,33 @@ test("a citation opens its page with the exact passage highlighted", async () =>
   await userEvent.keyboard("{Escape}");
   expect(screen.queryByRole("region", { name: "Source page" })).not.toBeInTheDocument();
   expect(citation).toHaveFocus();
+});
+
+test("a passage the answer did not cite opens without a highlighted sentence", async () => {
+  serve({
+    ...base(),
+    "POST /api/ask": stream([
+      ["passages", { passages: PASSAGES }],
+      ["token", { text: "Ten days [1]." }],
+      ["done", { status: "answered", cited: [1] }],
+    ]),
+    "GET /api/passages/102": json({
+      ...PASSAGES[1],
+      page_count: 3,
+      page_content: "Before you come: Bring a receipt. Thanks.",
+      start_char: 17,
+      end_char: 33,
+    }),
+  });
+  render(<App />);
+  await askQuestion();
+  await userEvent.click(await screen.findByText("Other passages found (1)"));
+  await userEvent.click(screen.getByRole("button", { name: /Bring a receipt/ }));
+
+  const source = await screen.findByRole("region", { name: "Source page" });
+  expect(await within(source).findByText("Bring a receipt.")).toBeVisible();
+  expect(source.querySelector("mark")).toBeNull();
+  expect(screen.getByRole("list", { name: "Documents" })).toHaveTextContent("3 pages, open");
 });
 
 test("says so when the documents do not contain the answer", async () => {
